@@ -1,0 +1,36 @@
+[project]
+name = "scholar-agent"
+version = "0.1.0"
+description = "Find real references and verify/correct BibTeX using open scholarly APIs"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "bibtexparser==1.4.3",
+    "rapidfuzz>=3.9",
+    "typer>=0.12",
+    "rich>=13.7",
+    "langchain>=1.0",
+    "langchain-ollama>=1.0",
+    "langgraph>=1.0",
+    "mcp[cli]>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "respx>=0.21"]
+
+[project.scripts]
+scholar = "scholar_agent.cli:app"
+scholar-mcp = "scholar_agent.mcp_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scholar_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

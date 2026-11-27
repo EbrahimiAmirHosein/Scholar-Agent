@@ -1,0 +1,31 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """All settings come from environment variables prefixed SCHOLAR_ (or a .env file)."""
+
+    model_config = SettingsConfigDict(env_prefix="SCHOLAR_", env_file=".env", extra="ignore")
+
+    contact_email: str = "anonymous@example.com"
+    openalex_api_key: str | None = None
+    s2_api_key: str | None = None
+
+    ollama_model: str = "qwen3.5:4b"
+    ollama_base_url: str = "http://localhost:11434"
+
+    cache_path: Path = Path.home() / ".cache" / "scholar-agent" / "http_cache.sqlite"
+    cache_ttl_days: int = 30
+    http_timeout: float = 30.0
+    max_retries: int = 4
+
+    # Matching thresholds (0-100 scale, rapidfuzz)
+    title_match_strong: float = 92.0
+    title_match_weak: float = 80.0
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
