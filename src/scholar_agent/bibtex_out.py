@@ -1,0 +1,25 @@
+"""Turn found papers into BibTeX, always via the DOI (never written by the LLM)."""
+
+import re
+
+from scholar_agent.models import Paper
+from scholar_agent.providers import crossref
+from scholar_agent.verification.matching import normalize_title
+from scholar_agent.verification.verifier import parse_bib_string
+
+
+def make_key(p: Paper) -> str:
+    fam = normalize_title(p.authors[0].split(",")[0]).replace(" ", "") if p.authors else "anon"
+    word = next((w for w in normalize_title(p.title).split() if len(w) > 3), "paper")
+    return f"{fam}{p.year or ''}{word}"
+
+
+def paper_to_bibtex(p: Paper, key: str | None = None) -> str | None:
+    """Official BibTeX from doi.org, with a readable citation key. None if no DOI or no record."""
+    if not p.doi:
+        return None
+    text = crossref.get_bibtex(p.doi)
+    if not text or not parse_bib_string(text):
+        return None
+    key = key or make_key(p)
+    return re.sub(r"^(\s*@\w+\{)[^,]*,", rf"\g<1>{key},", text.strip(), count=1)
