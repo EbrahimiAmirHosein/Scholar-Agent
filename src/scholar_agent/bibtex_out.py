@@ -19,7 +19,12 @@ def paper_to_bibtex(p: Paper, key: str | None = None) -> str | None:
     if not p.doi:
         return None
     text = crossref.get_bibtex(p.doi)
-    if not text or not parse_bib_string(text):
+    entry = parse_bib_string(text) if text else None
+    if not entry:
         return None
+    # Safety net: the record must be the one we asked for.
+    got = (entry.get("doi") or "").lower()
+    if got and got != p.doi.lower():
+        raise ValueError(f"doi.org returned BibTeX for {got}, not {p.doi}")
     key = key or make_key(p)
     return re.sub(r"^(\s*@\w+\{)[^,]*,", rf"\g<1>{key},", text.strip(), count=1)

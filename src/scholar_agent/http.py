@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from typing import Any
 
@@ -14,10 +15,15 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 class Cache:
-    """Tiny SQLite cache so repeated runs do not hit the APIs again."""
+    """Tiny SQLite cache so repeated runs do not hit the APIs again.
+
+    The agent runs tool calls in parallel threads. One sqlite3 connection is NOT safe to use
+    from several threads at once (reads can return another thread's row), so every access
+    goes through a lock."""
 
     def __init__(self, path, ttl_days: int):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.Lock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT, t REAL)")
         self.ttl = ttl_days * 86400
@@ -28,14 +34,16 @@ class Cache:
         return hashlib.sha256(raw.encode()).hexdigest()
 
     def get(self, k: str) -> str | None:
-        row = self.db.execute("SELECT v, t FROM cache WHERE k=?", (k,)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT v, t FROM cache WHERE k=?", (k,)).fetchone()
         if row and time.time() - row[1] < self.ttl:
             return row[0]
         return None
 
     def set(self, k: str, v: str) -> None:
-        self.db.execute("REPLACE INTO cache VALUES (?,?,?)", (k, v, time.time()))
-        self.db.commit()
+        with self.lock:
+            self.db.execute("REPLACE INTO cache VALUES (?,?,?)", (k, v, time.time()))
+            self.db.commit()
 
 
 class PoliteClient:
@@ -86,10 +94,12 @@ class PoliteClient:
 
 
 _client: PoliteClient | None = None
+_client_lock = threading.Lock()
 
 
 def get_client() -> PoliteClient:
     global _client
-    if _client is None:
-        _client = PoliteClient()
+    with _client_lock:  # parallel tool calls must not each build their own client
+        if _client is None:
+            _client = PoliteClient()
     return _client

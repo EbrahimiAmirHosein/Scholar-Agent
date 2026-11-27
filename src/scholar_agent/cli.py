@@ -1,0 +1,72 @@
+"""Command line: `scholar verify refs.bib`, `scholar find "abstract..."`, `scholar ask "..."`."""
+
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+app = typer.Typer(help="Find real references and verify BibTeX with open scholarly data.")
+console = Console()
+
+
+@app.command()
+def verify(bib: Path, out_dir: Path | None = None):
+    """Audit a .bib file and write a corrected copy + report (no LLM needed)."""
+    from scholar_agent.verification.verifier import verify_bib_file
+
+    results = verify_bib_file(bib, out_dir)
+    t = Table("Key", "Status", "Retracted", "Changes / note")
+    for r in results:
+        t.add_row(r.key, r.status.value, "YES" if r.retracted else "",
+                  ", ".join(c.field for c in r.changes) or r.note)
+    console.print(t)
+    console.print(f"Wrote {bib.stem}.corrected.bib and {bib.stem}.report.md")
+
+
+@app.command()
+def find(text: str, n: int = 20, from_year: int | None = None, out: Path = Path("new_references.bib"),
+         expand: bool = True):
+    """Find papers for a topic or abstract. Uses the LLM only to write search queries."""
+    from scholar_agent.bibtex_out import paper_to_bibtex
+    from scholar_agent.discovery.citation_graph import snowball
+    from scholar_agent.discovery.search import multi_search, rrf_fuse
+
+    if expand:
+        from scholar_agent.agent.query_expansion import expand_queries
+        plan = expand_queries(text)
+        console.print(f"[bold]Queries:[/bold] {plan.queries}")
+        queries = plan.queries
+    else:
+        queries = [text]
+
+    papers = multi_search(queries, from_year=from_year)
+    seeds = papers[:3]
+    papers = rrf_fuse([papers, snowball(seeds, per_seed=10)])[:n]
+
+    entries = []
+    t = Table("#", "Year", "Title", "DOI")
+    for i, p in enumerate(papers, 1):
+        t.add_row(str(i), str(p.year or ""), p.title[:80], p.doi or "-")
+        try:
+            bib = paper_to_bibtex(p)
+        except ValueError as e:  # DOI mismatch: skip rather than save a wrong record
+            console.print(f"[red]Skipped {p.doi}: {e}[/red]")
+            bib = None
+        if bib:
+            entries.append(bib)
+    console.print(t)
+    out.write_text("\n\n".join(entries) + "\n", encoding="utf-8")
+    console.print(f"Wrote {len(entries)} verified entries to {out} ({len(papers) - len(entries)} had no DOI record)")
+
+
+@app.command()
+def ask(question: str):
+    """Talk to the LangChain agent (local Ollama model)."""
+    from scholar_agent.agent.graph import run_once
+
+    console.print(run_once(question))
+
+
+if __name__ == "__main__":
+    app()

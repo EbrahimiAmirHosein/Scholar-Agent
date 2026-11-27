@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # system prompt, tool schemas and several tool results. More context = more RAM/VRAM.
     ollama_num_ctx: int = 16384
 
+    # Where the agent's get_bibtex tool saves entries (relative to where you run it)
+    agent_bib_path: Path = Path("agent_references.bib")
+
     cache_path: Path = Path.home() / ".cache" / "scholar-agent" / "http_cache.sqlite"
     cache_ttl_days: int = 30
     http_timeout: float = 30.0
