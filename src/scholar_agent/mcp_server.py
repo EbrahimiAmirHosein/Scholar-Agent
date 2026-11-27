@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 
 from scholar_agent.bibtex_out import paper_to_bibtex
 from scholar_agent.discovery.citation_graph import snowball
-from scholar_agent.discovery.search import multi_search
+from scholar_agent.discovery.search import filter_relevant, multi_search
 from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
 from scholar_agent.verification.verifier import verify_bib_file, verify_entry
@@ -38,10 +38,13 @@ def search_papers(queries: list[str], per_query: int = 10, from_year: int | None
 
 
 @mcp.tool()
-def expand_citation_graph(openalex_ids: list[str], per_seed: int = 10) -> str:
-    """Papers cited by, and citing, the given OpenAlex works (e.g. 'W2919115771')."""
+def expand_citation_graph(openalex_ids: list[str], topic: str, per_seed: int = 10,
+                          from_year: int | None = None) -> str:
+    """Papers cited by, and citing, the given OpenAlex works (e.g. 'W2919115771'),
+    filtered to those matching `topic` (short keywords) and published from `from_year` on."""
     seeds = [Paper(title="", openalex_id=i, source="openalex") for i in openalex_ids[:5]]
-    return json.dumps([_brief(p) for p in snowball(seeds, per_seed)[:30]])
+    found = filter_relevant(snowball(seeds, per_seed, from_year), [topic])
+    return json.dumps([_brief(p) for p in found[:30]])
 
 
 @mcp.tool()

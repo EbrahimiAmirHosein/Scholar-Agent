@@ -1,4 +1,6 @@
-"""Multi-source search, deduplication and rank fusion."""
+"""Multi-source search, deduplication, rank fusion and a topic-relevance filter."""
+
+import re
 
 from scholar_agent.models import Paper
 from scholar_agent.providers import openalex, semantic_scholar
@@ -43,8 +45,35 @@ def multi_search(queries: list[str], per_query: int = 20, from_year: int | None 
         lists.append(openalex.search(q, per_page=per_query, from_year=from_year))
         if use_s2:
             try:
-                lists.append(semantic_scholar.search(q, limit=per_query))
+                lists.append(semantic_scholar.search(q, limit=per_query, from_year=from_year))
             except Exception:  # S2 is a bonus source; never let it break a run
                 pass
     fused = rrf_fuse(lists)
-    return [p for p in fused if not p.is_retracted]
+    return [p for p in fused
+            if not p.is_retracted and (from_year is None or (p.year or 0) >= from_year)]
+
+
+# Plus words so generic in ML papers that sharing them proves nothing (VGG's abstract says
+# "deep", "learning", "image" too). Edit this list for your own field.
+STOPWORDS = set("""a an and are as at be by for from in into is of on or the to using use via with
+based approach approaches method methods study analysis new toward towards we our this that
+deep learning image images model models network networks neural data result results""".split())
+
+
+def _terms(text: str) -> set[str]:
+    """Content words as crude 6-letter stems: 'prediction'/'predicting' -> 'predic',
+    'histopathology'/'histopathological' -> 'histop'. Crude, but deterministic and good enough."""
+    words = re.findall(r"[a-z0-9]+", normalize_title(text))
+    return {w[:6] for w in words if len(w) > 2 and w not in STOPWORDS}
+
+
+def relevance(p: Paper, queries: list[str]) -> int:
+    """How many distinct topic terms (from all queries) appear in the paper's title + abstract.
+    'VGG' shares none with a TP53 query; a TP53-from-WSI paper shares several."""
+    topic = set().union(*(_terms(q) for q in queries)) if queries else set()
+    return len(topic & _terms(f"{p.title} {p.abstract or ''}"))
+
+
+def filter_relevant(papers: list[Paper], queries: list[str], min_terms: int = 3) -> list[Paper]:
+    """Keep papers sharing at least `min_terms` topic terms with the queries. Order is preserved."""
+    return [p for p in papers if relevance(p, queries) >= min_terms]

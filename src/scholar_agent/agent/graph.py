@@ -14,7 +14,8 @@ Rules you must follow:
    and returns its citation key. In your answer, list each paper as: key, title, year, and one
    line on why it is relevant. Then say which file the BibTeX is in.
 3. For literature search: call search_papers with 3-6 varied keyword queries. Then pick the most
-   relevant results, and call expand_citation_graph on the 2-4 best openalex_ids to widen coverage.
+   relevant results, and call expand_citation_graph on the 2-4 best openalex_ids (with a short
+   keyword `topic`) to widen coverage. Pass from_year to both tools if the user gives a year.
 4. Judge relevance from titles and abstracts against the user's exact topic. Prefer papers that
    match ALL parts of the request over general background papers. Only call get_bibtex for the
    papers you will actually recommend.

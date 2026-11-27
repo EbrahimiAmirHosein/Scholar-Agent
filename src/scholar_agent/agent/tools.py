@@ -10,7 +10,7 @@ from langchain_core.tools import tool
 from scholar_agent.bibtex_out import paper_to_bibtex
 from scholar_agent.config import get_settings
 from scholar_agent.discovery.citation_graph import snowball
-from scholar_agent.discovery.search import multi_search
+from scholar_agent.discovery.search import filter_relevant, multi_search
 from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
 from scholar_agent.verification.verifier import parse_bib_string, verify_bib_file, verify_entry
@@ -56,11 +56,13 @@ def search_papers(queries: list[str], per_query: int = 10, from_year: int | None
 
 @tool
 @safe
-def expand_citation_graph(openalex_ids: list[str], per_seed: int = 10) -> str:
-    """Given OpenAlex IDs (like 'W2919115771') of highly relevant papers, return the top 12 papers
-    they cite or that cite them. Use this to find work keyword search missed."""
+def expand_citation_graph(openalex_ids: list[str], topic: str, per_seed: int = 10,
+                          from_year: int | None = None) -> str:
+    """Given OpenAlex IDs (like 'W2919115771') of highly relevant papers, return up to 12 papers
+    they cite or that cite them, keeping only papers that match `topic` (a short keyword
+    description of what the user wants). Use this to find work keyword search missed."""
     seeds = [Paper(title="", openalex_id=i, source="openalex") for i in openalex_ids[:5]]
-    return _dump(snowball(seeds, per_seed=per_seed))
+    return _dump(filter_relevant(snowball(seeds, per_seed=per_seed, from_year=from_year), [topic]))
 
 
 _bib_lock = threading.Lock()

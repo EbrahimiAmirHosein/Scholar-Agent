@@ -5,8 +5,10 @@ from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
 
 
-def snowball(seeds: list[Paper], per_seed: int = 15) -> list[Paper]:
-    """Backward (what the seeds cite) + forward (who cites the seeds), fused and deduplicated."""
+def snowball(seeds: list[Paper], per_seed: int = 15, from_year: int | None = None) -> list[Paper]:
+    """Backward (what the seeds cite) + forward (who cites the seeds), fused and deduplicated.
+    Seeds' references are often old, generic papers (ImageNet, statistics), so the caller
+    should also run filter_relevant() on the result."""
     lists = []
     seen = {s.openalex_id for s in seeds if s.openalex_id}
     for s in seeds:
@@ -18,4 +20,6 @@ def snowball(seeds: list[Paper], per_seed: int = 15) -> list[Paper]:
             continue
         lists.append(openalex.references_of(oid, limit=per_seed))
         lists.append(openalex.cited_by(oid, limit=per_seed))
-    return [p for p in rrf_fuse(lists) if p.openalex_id not in seen and not p.is_retracted]
+    return [p for p in rrf_fuse(lists)
+            if p.openalex_id not in seen and not p.is_retracted
+            and (from_year is None or (p.year or 0) >= from_year)]

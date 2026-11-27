@@ -34,10 +34,11 @@ def _to_paper(p: dict) -> Paper:
     )
 
 
-def search(query: str, limit: int = 20) -> list[Paper]:
-    data = get_client().get_json(
-        f"{GRAPH}/paper/search", params={"query": query, "limit": limit, "fields": FIELDS}, headers=_headers()
-    )
+def search(query: str, limit: int = 20, from_year: int | None = None) -> list[Paper]:
+    params = {"query": query, "limit": limit, "fields": FIELDS}
+    if from_year:
+        params["year"] = f"{from_year}-"  # S2 syntax: "2018-" = 2018 or later
+    data = get_client().get_json(f"{GRAPH}/paper/search", params=params, headers=_headers())
     return [_to_paper(p) for p in (data or {}).get("data", []) if p.get("title")]
 
 

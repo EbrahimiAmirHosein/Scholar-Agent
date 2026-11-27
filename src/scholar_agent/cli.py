@@ -30,7 +30,7 @@ def find(text: str, n: int = 20, from_year: int | None = None, out: Path = Path(
     """Find papers for a topic or abstract. Uses the LLM only to write search queries."""
     from scholar_agent.bibtex_out import paper_to_bibtex
     from scholar_agent.discovery.citation_graph import snowball
-    from scholar_agent.discovery.search import multi_search, rrf_fuse
+    from scholar_agent.discovery.search import filter_relevant, multi_search, rrf_fuse
 
     if expand:
         from scholar_agent.agent.query_expansion import expand_queries
@@ -42,7 +42,11 @@ def find(text: str, n: int = 20, from_year: int | None = None, out: Path = Path(
 
     papers = multi_search(queries, from_year=from_year)
     seeds = papers[:3]
-    papers = rrf_fuse([papers, snowball(seeds, per_seed=10)])[:n]
+    expanded = snowball(seeds, per_seed=10, from_year=from_year)
+    # Drop off-topic papers (generic references of the seeds) BEFORE cutting to n.
+    candidates = rrf_fuse([papers, expanded])
+    papers = filter_relevant(candidates, queries + [text])[:n]
+    console.print(f"Kept {len(papers)} of {len(candidates)} candidates after the relevance filter")
 
     entries = []
     t = Table("#", "Year", "Title", "DOI")
