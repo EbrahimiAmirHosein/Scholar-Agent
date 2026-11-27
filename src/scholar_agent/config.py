@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     ollama_model: str = "qwen3.5:4b"
     ollama_base_url: str = "http://localhost:11434"
+    # Context window in tokens. Ollama's default is small; an agent needs room for the
+    # system prompt, tool schemas and several tool results. More context = more RAM/VRAM.
+    ollama_num_ctx: int = 16384
 
     cache_path: Path = Path.home() / ".cache" / "scholar-agent" / "http_cache.sqlite"
     cache_ttl_days: int = 30

@@ -1,5 +1,6 @@
 """LangChain tools. Each wraps deterministic code and returns compact JSON the LLM can read."""
 
+import functools
 import json
 from pathlib import Path
 
@@ -12,35 +13,56 @@ from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
 from scholar_agent.verification.verifier import verify_bib_file, verify_entry
 
-MAX_ABSTRACT = 400
+# A local model has a small context window. Every tool result stays in the conversation,
+# so keep each one short: few papers, short abstracts, no indentation in the JSON.
+MAX_RESULTS = 12
+MAX_ABSTRACT = 200
 
 
 def _brief(p: Paper) -> dict:
     return {
-        "title": p.title, "authors": p.authors[:4], "year": p.year, "venue": p.venue, "doi": p.doi,
+        "title": p.title, "authors": p.authors[:3], "year": p.year, "doi": p.doi,
         "openalex_id": p.openalex_id, "citations": p.citation_count,
         "abstract": (p.abstract or "")[:MAX_ABSTRACT],
     }
 
 
+def safe(fn):
+    """If a tool fails (API down, bad record), return the error as text instead of crashing the run.
+    The model reads the message and can retry or move on."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001 - we want every failure reported to the model
+            return f"TOOL ERROR in {fn.__name__}: {type(e).__name__}: {str(e)[:300]}"
+    return wrapper
+
+
+def _dump(papers: list[Paper]) -> str:
+    return json.dumps([_brief(p) for p in papers[:MAX_RESULTS]], separators=(",", ":"))
+
+
 @tool
+@safe
 def search_papers(queries: list[str], per_query: int = 10, from_year: int | None = None) -> str:
     """Search OpenAlex and Semantic Scholar with several short keyword queries.
-    Returns real papers (title, authors, year, venue, doi, openalex_id) ranked by fused relevance.
+    Returns the top 12 real papers (title, authors, year, doi, openalex_id) ranked by fused relevance.
     Use 3-6 different queries that cover different aspects of the topic."""
-    papers = multi_search(queries, per_query=per_query, from_year=from_year)[:25]
-    return json.dumps([_brief(p) for p in papers])
+    return _dump(multi_search(queries, per_query=per_query, from_year=from_year))
 
 
 @tool
+@safe
 def expand_citation_graph(openalex_ids: list[str], per_seed: int = 10) -> str:
-    """Given OpenAlex IDs (like 'W2919115771') of highly relevant papers, return papers they cite
-    and papers that cite them. Use this to find work keyword search missed."""
+    """Given OpenAlex IDs (like 'W2919115771') of highly relevant papers, return the top 12 papers
+    they cite or that cite them. Use this to find work keyword search missed."""
     seeds = [Paper(title="", openalex_id=i, source="openalex") for i in openalex_ids[:5]]
-    return json.dumps([_brief(p) for p in snowball(seeds, per_seed=per_seed)[:25]])
+    return _dump(snowball(seeds, per_seed=per_seed))
 
 
 @tool
+@safe
 def get_bibtex(doi: str) -> str:
     """Get the official BibTeX for a DOI from doi.org. Never write BibTeX yourself; always use this."""
     p = openalex.get_by_doi(doi) or Paper(title="", doi=doi, source="user")
@@ -48,6 +70,7 @@ def get_bibtex(doi: str) -> str:
 
 
 @tool
+@safe
 def verify_reference(title: str, authors: str = "", year: str = "", doi: str = "") -> str:
     """Check whether one reference exists. Returns status (verified, corrected, ambiguous,
     not_found, doi_mismatch), retraction flag, the matched record and field corrections."""
@@ -63,6 +86,7 @@ def verify_reference(title: str, authors: str = "", year: str = "", doi: str = "
 
 
 @tool
+@safe
 def verify_bibtex_file(path: str) -> str:
     """Audit every entry of a .bib file. Writes <name>.corrected.bib and a report next to it.
     The original file is never modified. Returns a summary."""

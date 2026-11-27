@@ -1,10 +1,11 @@
 """Verify and correct .bib entries. No LLM involved: every decision is a rule you can read."""
 
 import json
+import re
 from pathlib import Path
 
 import bibtexparser
-from bibtexparser.bibdatabase import BibDatabase
+from bibtexparser.bibdatabase import BibDatabase, UndefinedString
 from bibtexparser.bparser import BibTexParser
 from bibtexparser.bwriter import BibTexWriter
 
@@ -17,17 +18,37 @@ from scholar_agent.verification.matching import family_names, match_score, norma
 CORE_FIELDS = ["title", "author", "journal", "booktitle", "year", "volume", "number", "pages", "doi", "publisher"]
 
 
-def load_bib(path: str | Path) -> BibDatabase:
+# `, fieldname = bareword,` or `... = bareword}` at the start of a field (after a comma or newline)
+BARE_VALUE = re.compile(r"((?:,|\n)\s*\w+\s*=\s*)([A-Za-z][\w-]*)(\s*[,}\n])")
+
+
+def brace_bare_values(text: str) -> str:
+    """Publishers emit bare macros like `month = sept` that bibtexparser doesn't know.
+    Turn every bare word value into a braced string: `month = {sept}`."""
+    return BARE_VALUE.sub(r"\1{\2}\3", text)
+
+
+def _parse(text: str) -> BibDatabase:
     parser = BibTexParser(common_strings=True)
     parser.ignore_nonstandard_types = False
-    with open(path, encoding="utf-8") as f:
-        return bibtexparser.load(f, parser=parser)
+    return bibtexparser.loads(text, parser=parser)
+
+
+def load_bib(path: str | Path) -> BibDatabase:
+    text = Path(path).read_text(encoding="utf-8")
+    try:
+        return _parse(text)
+    except UndefinedString:
+        # Your file uses a macro with no @string definition; keep it as plain text instead of failing.
+        return _parse(brace_bare_values(text))
 
 
 def parse_bib_string(text: str) -> dict | None:
-    parser = BibTexParser(common_strings=True)
-    parser.ignore_nonstandard_types = False
-    db = bibtexparser.loads(text, parser=parser)
+    """Parse BibTeX that came from an API. Returns None instead of raising on garbage."""
+    try:
+        db = _parse(brace_bare_values(text))
+    except Exception:
+        return None
     return db.entries[0] if db.entries else None
 
 
