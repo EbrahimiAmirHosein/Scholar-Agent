@@ -78,7 +78,10 @@ class PoliteClient:
             if r.status_code == 404:
                 return None
             if r.status_code in RETRY_STATUSES and attempt < self.settings.max_retries:
-                wait = float(r.headers.get("Retry-After", delay))
+                try:
+                    wait = float(r.headers.get("Retry-After", delay))
+                except ValueError:  # Retry-After may be an HTTP date; fall back to our own backoff
+                    wait = delay
                 time.sleep(min(wait, 60))
                 delay *= 2
                 continue

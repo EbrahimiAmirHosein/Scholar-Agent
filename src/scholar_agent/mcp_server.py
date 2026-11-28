@@ -11,16 +11,20 @@ from mcp.server.mcpserver import MCPServer
 from scholar_agent.bibtex_out import paper_to_bibtex
 from scholar_agent.discovery.citation_graph import snowball
 from scholar_agent.discovery.search import filter_relevant, multi_search
-from scholar_agent.models import Paper
+from scholar_agent.models import Paper, VerificationResult
 from scholar_agent.providers import openalex
-from scholar_agent.verification.verifier import verify_bib_file, verify_entry
+from scholar_agent.verification.verifier import verify_bib_file, verify_bib_text, verify_entry
 
 mcp = MCPServer(
     "scholar-agent",
     instructions=(
-        "Tools for finding real scholarly papers and verifying BibTeX against Crossref/OpenAlex. "
+        "Tools for finding real scholarly papers and verifying references against Crossref/OpenAlex. "
         "Only cite papers returned by these tools. Get BibTeX with get_bibtex; never write it yourself. "
-        "verify_bib_file writes a corrected copy and never edits the original."
+        "When the user gives references: pasted BibTeX -> verify_bibtex; a .bib file -> verify_bib_file "
+        "(writes a corrected copy, never edits the original); plain-text citations (APA, IEEE, a list) -> "
+        "split them yourself and call verify_reference for each, then get_bibtex on each found DOI. "
+        "Always keep the user's citation keys. Report not_found entries plainly: not_found is not proof "
+        "a reference is fake. No API keys are needed."
     ),
 )
 
@@ -70,9 +74,23 @@ def verify_bib_file_tool(path: str) -> str:
     p = Path(path).expanduser().resolve()
     if p.suffix != ".bib" or not p.exists():
         return f"Not a .bib file: {path}"
-    results = verify_bib_file(p)
-    return json.dumps([{"key": r.key, "status": r.status.value, "retracted": r.retracted,
-                        "changes": [c.field for c in r.changes], "note": r.note} for r in results])
+    return json.dumps([_row(r) for r in verify_bib_file(p)])
+
+
+@mcp.tool()
+def verify_bibtex(bibtex: str) -> str:
+    """Audit BibTeX pasted by the user (one or many entries). Returns each entry's status and the
+    corrected BibTeX (same keys, wrong fields fixed from the official record). Writes no files."""
+    results, corrected = verify_bib_text(bibtex)
+    return json.dumps({"entries": [_row(r) for r in results], "corrected_bibtex": corrected})
+
+
+def _row(r: VerificationResult) -> dict:
+    row = {"key": r.key, "status": r.status.value, "retracted": r.retracted,
+           "changes": [c.field for c in r.changes], "note": r.note}
+    if r.status.value in ("ambiguous", "not_found", "doi_mismatch"):
+        row["candidates"] = [_brief(c) for c in ([r.matched] if r.matched else []) + r.candidates][:3]
+    return row
 
 
 def main():

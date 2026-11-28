@@ -19,13 +19,6 @@ def test_rrf_dedupes_by_title_when_no_doi():
     assert len(fused) == 1
 
 
-
-
-
-
-
-
-
 def test_relevance_filter_drops_generic_references():
     from scholar_agent.discovery.search import filter_relevant
     queries = ["TP53 mutation prediction weakly supervised whole slide images"]

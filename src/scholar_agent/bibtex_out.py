@@ -1,5 +1,6 @@
 """Turn found papers into BibTeX, always via the DOI (never written by the LLM)."""
 
+import itertools
 import re
 
 from scholar_agent.models import Paper
@@ -14,6 +15,17 @@ def make_key(p: Paper) -> str:
     return f"{fam}{p.year or ''}{word}"
 
 
+def unique_key(key: str, taken: set[str]) -> str:
+    """`key`, or `key` + b, c, ... (then 2, 3, ...) if a .bib file already uses it."""
+    suffixes = itertools.chain("bcdefghijklmnopqrstuvwxyz", map(str, itertools.count(2)))
+    return key if key not in taken else next(key + s for s in suffixes if key + s not in taken)
+
+
+def set_key(bib: str, key: str) -> str:
+    """Replace the citation key of one BibTeX entry."""
+    return re.sub(r"^(\s*@\w+\{)[^,]*,", lambda m: f"{m.group(1)}{key},", bib.strip(), count=1)
+
+
 def paper_to_bibtex(p: Paper, key: str | None = None) -> str | None:
     """Official BibTeX from doi.org, with a readable citation key. None if no DOI or no record."""
     if not p.doi:
@@ -26,5 +38,4 @@ def paper_to_bibtex(p: Paper, key: str | None = None) -> str | None:
     got = (entry.get("doi") or "").lower()
     if got and got != p.doi.lower():
         raise ValueError(f"doi.org returned BibTeX for {got}, not {p.doi}")
-    key = key or make_key(p)
-    return re.sub(r"^(\s*@\w+\{)[^,]*,", rf"\g<1>{key},", text.strip(), count=1)
+    return set_key(text, key or make_key(p))

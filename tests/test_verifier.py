@@ -100,3 +100,14 @@ def test_bib_file_with_undefined_macro_still_loads(tmp_path):
     bib.write_text("@article{k,\n  title = {T},\n  journal = jbc,\n  month = sept\n}\n")
     [e] = load_bib(bib).entries
     assert e["journal"] == "jbc" and e["month"] == "sept"
+
+@respx.mock
+def test_pasted_bibtex_is_verified_without_files(tmp_path):
+    from scholar_agent.verification.verifier import verify_bib_text
+    respx.get(url__startswith="https://api.crossref.org/works/").mock(
+        return_value=httpx.Response(200, json={"message": CROSSREF_ITEM}))
+    respx.get("https://doi.org/10.1038/nature14539").mock(return_value=httpx.Response(200, text=OFFICIAL_BIBTEX))
+    respx.get(url__startswith="https://api.openalex.org/works/doi:").mock(
+        return_value=httpx.Response(200, json={"display_name": "Deep learning", "is_retracted": False}))
+    [r], corrected = verify_bib_text("@article{mykey, title={Deep learning}, doi={10.1038/nature14539}, year={2014}}")
+    assert r.status == Status.CORRECTED and "@article{mykey," in corrected and "Hinton" in corrected

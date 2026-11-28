@@ -66,3 +66,20 @@ def test_bibtex_for_a_different_doi_is_rejected(tmp_path, monkeypatch):
     out = tools.get_bibtex.invoke({"doi": "10.9999/other"})
     assert out.startswith("TOOL ERROR") and "not 10.9999/other" in out
     assert not (tmp_path / "refs.bib").exists()
+
+def test_save_bibtex_matches_doi_exactly_and_renames_taken_key(tmp_path, monkeypatch):
+    from scholar_agent.agent import tools
+    from scholar_agent.config import get_settings
+    monkeypatch.setenv("SCHOLAR_AGENT_BIB_PATH", str(tmp_path / "refs.bib"))
+    get_settings.cache_clear()
+    assert tools.save_bibtex("@article{qu2021deep, doi={10.1/abc}}", "10.1/abc")[1:] == ("qu2021deep", True)
+    # 10.1/ab is a prefix of 10.1/abc but a different paper; same generated key
+    assert tools.save_bibtex("@article{qu2021deep, doi={10.1/ab}}", "10.1/ab")[1:] == ("qu2021deepb", True)
+    assert tools.save_bibtex("@article{qu2021deep, doi={10.1/ab}}", "10.1/AB")[1:] == ("qu2021deepb", False)
+    assert "@article{qu2021deepb," in (tmp_path / "refs.bib").read_text()
+
+
+def test_unique_key():
+    from scholar_agent.bibtex_out import unique_key
+    assert unique_key("k", set()) == "k"
+    assert unique_key("k", {"k", "kb"}) == "kc"

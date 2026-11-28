@@ -35,7 +35,10 @@ def _parse(text: str) -> BibDatabase:
 
 
 def load_bib(path: str | Path) -> BibDatabase:
-    text = Path(path).read_text(encoding="utf-8")
+    return load_bib_text(Path(path).read_text(encoding="utf-8"))
+
+
+def load_bib_text(text: str) -> BibDatabase:
     try:
         return _parse(text)
     except UndefinedString:
@@ -43,13 +46,18 @@ def load_bib(path: str | Path) -> BibDatabase:
         return _parse(brace_bare_values(text))
 
 
+def parse_bib_entries(text: str) -> list[dict]:
+    """All entries of a BibTeX string, tolerating bare macros like `month = sept`."""
+    return _parse(brace_bare_values(text)).entries
+
+
 def parse_bib_string(text: str) -> dict | None:
     """Parse BibTeX that came from an API. Returns None instead of raising on garbage."""
     try:
-        db = _parse(brace_bare_values(text))
+        entries = parse_bib_entries(text)
     except Exception:
         return None
-    return db.entries[0] if db.entries else None
+    return entries[0] if entries else None
 
 
 def _clean(v: str | None) -> str:
@@ -141,23 +149,27 @@ def _finish(key: str, entry: dict, rec: Paper, score: float) -> tuple[Verificati
                               note="RETRACTED - do not cite without discussion" if retracted else ""), new_entry
 
 
-def verify_bib_file(path: str | Path, out_dir: str | Path | None = None) -> list[VerificationResult]:
-    """Audit a whole .bib. Writes <name>.corrected.bib, <name>.report.json, <name>.report.md."""
-    path = Path(path)
-    out_dir = Path(out_dir) if out_dir else path.parent
-    db = load_bib(path)
+def verify_bib_text(text: str) -> tuple[list[VerificationResult], str]:
+    """Audit BibTeX given as text (e.g. pasted). Returns (results, corrected BibTeX text)."""
     results, new_entries = [], []
-    for entry in db.entries:
+    for entry in load_bib_text(text).entries:
         res, new = verify_entry(entry)
         results.append(res)
         new_entries.append(new)
-
     out_db = BibDatabase()
     out_db.entries = new_entries
     writer = BibTexWriter()
     writer.order_entries_by = None  # keep your original order
+    return results, writer.write(out_db)
+
+
+def verify_bib_file(path: str | Path, out_dir: str | Path | None = None) -> list[VerificationResult]:
+    """Audit a whole .bib. Writes <name>.corrected.bib, <name>.report.json, <name>.report.md."""
+    path = Path(path)
+    out_dir = Path(out_dir) if out_dir else path.parent
+    results, corrected = verify_bib_text(path.read_text(encoding="utf-8"))
     stem = path.stem
-    (out_dir / f"{stem}.corrected.bib").write_text(writer.write(out_db), encoding="utf-8")
+    (out_dir / f"{stem}.corrected.bib").write_text(corrected, encoding="utf-8")
     (out_dir / f"{stem}.report.json").write_text(
         json.dumps([r.model_dump(mode="json") for r in results], indent=2), encoding="utf-8")
     (out_dir / f"{stem}.report.md").write_text(render_report(results), encoding="utf-8")

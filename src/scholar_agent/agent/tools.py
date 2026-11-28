@@ -7,13 +7,13 @@ from pathlib import Path
 
 from langchain_core.tools import tool
 
-from scholar_agent.bibtex_out import paper_to_bibtex
+from scholar_agent.bibtex_out import paper_to_bibtex, set_key, unique_key
 from scholar_agent.config import get_settings
 from scholar_agent.discovery.citation_graph import snowball
 from scholar_agent.discovery.search import filter_relevant, multi_search
 from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
-from scholar_agent.verification.verifier import parse_bib_string, verify_bib_file, verify_entry
+from scholar_agent.verification.verifier import parse_bib_entries, parse_bib_string, verify_bib_file, verify_entry
 
 # A local model has a small context window. Every tool result stays in the conversation,
 # so keep each one short: few papers, short abstracts, no indentation in the JSON.
@@ -68,17 +68,20 @@ def expand_citation_graph(openalex_ids: list[str], topic: str, per_seed: int = 1
 _bib_lock = threading.Lock()
 
 
-def save_bibtex(bib: str, doi: str) -> tuple[str, bool]:
+def save_bibtex(bib: str, doi: str) -> tuple[str, str, bool]:
     """Append one entry to the agent's .bib file unless that DOI is already there.
-    Returns (path, newly_added). The model never copies BibTeX text: code writes the file."""
+    Renames the key if another entry already uses it. Returns (path, key, newly_added).
+    The model never copies BibTeX text: code writes the file."""
     path = get_settings().agent_bib_path
     with _bib_lock:  # tool calls run in parallel threads
-        existing = path.read_text(encoding="utf-8") if path.exists() else ""
-        if doi.lower() in existing.lower():
-            return str(path), False
+        existing = parse_bib_entries(path.read_text(encoding="utf-8")) if path.exists() else []
+        for e in existing:
+            if (e.get("doi") or "").strip().lower() == doi.strip().lower():
+                return str(path), e["ID"], False
+        key = unique_key(parse_bib_string(bib)["ID"], {e["ID"] for e in existing})
         with path.open("a", encoding="utf-8") as f:
-            f.write(bib.strip() + "\n\n")
-    return str(path), True
+            f.write(set_key(bib, key) + "\n\n")
+    return str(path), key, True
 
 
 @tool
@@ -91,9 +94,9 @@ def get_bibtex(doi: str) -> str:
     if not bib:
         return f"No BibTeX record found for DOI {doi}"
     entry = parse_bib_string(bib) or {}
-    path, added = save_bibtex(bib, doi)
+    path, key, added = save_bibtex(bib, doi)
     state = "saved to" if added else "already in"
-    return f"@{entry.get('ID', '?')} ({entry.get('title', p.title)}) {state} {path}"
+    return f"@{key} ({entry.get('title', p.title)}) {state} {path}"
 
 
 @tool
