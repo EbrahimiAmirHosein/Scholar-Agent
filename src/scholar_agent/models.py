@@ -33,6 +33,7 @@ class Status(str, Enum):
     AMBIGUOUS = "ambiguous"        # several plausible matches, human must choose
     NOT_FOUND = "not_found"        # nothing reliable found (NOT proof it is fake)
     DOI_MISMATCH = "doi_mismatch"  # DOI resolves to a different paper
+    SKIPPED = "skipped"            # software, website or dataset: not in the DOI registry, not checked
 
 
 class FieldChange(BaseModel):
@@ -48,5 +49,6 @@ class VerificationResult(BaseModel):
     match_score: float | None = None
     matched: Paper | None = None
     candidates: list[Paper] = Field(default_factory=list)
-    changes: list[FieldChange] = Field(default_factory=list)
+    changes: list[FieldChange] = Field(default_factory=list)  # applied to the corrected file
+    warnings: list[str] = Field(default_factory=list)       # noticed but NOT applied: you decide
     note: str = ""

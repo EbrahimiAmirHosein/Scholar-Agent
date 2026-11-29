@@ -23,8 +23,10 @@ mcp = MCPServer(
         "When the user gives references: pasted BibTeX -> verify_bibtex; a .bib file -> verify_bib_file "
         "(writes a corrected copy, never edits the original); plain-text citations (APA, IEEE, a list) -> "
         "split them yourself and call verify_reference for each, then get_bibtex on each found DOI. "
-        "Always keep the user's citation keys. Report not_found entries plainly: not_found is not proof "
-        "a reference is fake. No API keys are needed."
+        "Always keep the user's citation keys. Show the user every change (old -> new) and every warning: "
+        "warnings are differences the tool deliberately did NOT apply. 'skipped' = software/website, not "
+        "checked. Report not_found entries plainly: not_found is not proof a reference is fake. "
+        "No API keys are needed."
     ),
 )
 
@@ -87,7 +89,7 @@ def verify_bibtex(bibtex: str) -> str:
 
 def _row(r: VerificationResult) -> dict:
     row = {"key": r.key, "status": r.status.value, "retracted": r.retracted,
-           "changes": [c.field for c in r.changes], "note": r.note}
+           "changes": [c.model_dump() for c in r.changes], "warnings": r.warnings, "note": r.note}
     if r.status.value in ("ambiguous", "not_found", "doi_mismatch"):
         row["candidates"] = [_brief(c) for c in ([r.matched] if r.matched else []) + r.candidates][:3]
     return row

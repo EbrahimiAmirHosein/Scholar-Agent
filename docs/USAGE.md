@@ -170,21 +170,31 @@ It prints a table and writes three files next to your file, or into `--out-dir`:
 
 | File | Contents |
 | --- | --- |
-| `references.corrected.bib` | Your bibliography with wrong fields fixed |
-| `references.report.md` | A readable summary table |
+| `references.corrected.bib` | Your file with only the wrong values edited. Everything else, including comments, `@string`s and layout, is byte-for-byte the same. |
+| `references.report.md` | A summary table, every change as old → new, and every warning |
 | `references.report.json` | Full details: matched record, candidates and every field change (old and new value) |
 
 **Your original file is never modified.** Compare the corrected copy with the original
 (for example `diff references.bib references.corrected.bib`) and copy over what you accept.
+A missing DOI is added as one new line right after the entry's key, so the diff stays short.
 
-What the corrected copy keeps and changes:
+Only **content errors** are fixed:
 
-- It **keeps** every citation key, so your `\cite{...}` calls still work.
-- It **keeps** every field it doesn't check, such as `note`, `url`, `keywords` and `abstract`.
-- It **keeps** the order of the entries.
-- It **may change** `title`, `author`, `journal`, `booktitle`, `year`, `volume`, `number`,
-  `pages`, `doi`, `publisher` and the entry type, using the official record. A title that
-  differs only in case or braces is left alone, so `{DNA}` protection survives.
+| Field | Changed when | Left alone |
+| --- | --- | --- |
+| `doi` | missing | an existing DOI that points at this paper |
+| `title` | the words differ | case, braces, punctuation |
+| `author` | different or missing people | initials vs full names, accents, LaTeX vs Unicode, order |
+| `year` | missing, or 2+ years off (DOI path only) | 1 year off: **warning** (usually the online-first year) |
+| `volume`, `number` | missing or different | |
+| `pages` | missing, or same first page with a different last page | `--` vs `–`; early-access pages like `1–1`; a different first page gives a **warning** |
+| `journal` | missing, or a completely different journal | abbreviations, case, subtitles |
+| `booktitle` | missing | every existing value |
+| `publisher`, entry type | never | always |
+
+Warnings are differences the tool **noticed but did not apply**. You decide. Unfilled
+placeholders such as `Accessed: YYYY-MM-DD` are also listed as warnings. Citation keys, the
+order of entries, and fields it doesn't check (`note`, `url`, `keywords`, …) are never changed.
 
 #### What each status means
 
@@ -195,6 +205,7 @@ What the corrected copy keeps and changes:
 | `ambiguous` | Several papers match about equally well, or the best match is weak. | Pick the right one from the candidates in `report.json`. |
 | `not_found` | No reliable record was found. | Check it by hand. This is **not** proof that the reference is fake: theses, very new papers, books and unindexed venues often show up here. |
 | `doi_mismatch` | The DOI in your entry belongs to a different paper. | Fix or remove the DOI. |
+| `skipped` | Software, a website or a dataset (`@software`, `@online`, `@manual`, or `@misc` with a URL). These aren't in the DOI registry, so searching would only find wrong papers. | Check the link and version yourself. |
 
 Any matched paper that is **retracted** according to OpenAlex is flagged in its own column.
 
@@ -210,8 +221,12 @@ Any matched paper that is **retracted** according to OpenAlex is flagged in its 
 3. **Each candidate gets a score from 0 to 100.** The title similarity counts most. Matching
    authors add up to +5 and no shared author costs −3. The same year adds +2 and a year off
    by two or more costs −5.
-4. **For an accepted match**, the official BibTeX is downloaded from doi.org and merged into
-   your entry, and OpenAlex is asked whether the paper is retracted.
+4. **A good score is not enough.** A candidate is rejected (the entry becomes `ambiguous`,
+   with the reason) when it shares **no author** with your entry, or when its year is **2+ years**
+   off, which usually means a reprint or another version. If another candidate passes these
+   checks, that one is used instead.
+5. **For an accepted match**, the official BibTeX is downloaded from doi.org, the content errors
+   above are fixed, and OpenAlex is asked whether the paper is retracted.
 
 ### `scholar find`: find papers for a topic or an abstract
 
@@ -431,6 +446,7 @@ The tests never touch the network: API calls are mocked with `respx`.
 - The relevance filter matches words, not meaning. It can drop a relevant paper that uses
   different terms. Lower `min_terms` in `filter_relevant` or edit `STOPWORDS` if it is too strict.
 - Papers without a DOI can be found but get no BibTeX.
-- Corrections trust the publisher's metadata from doi.org, which is occasionally wrong too.
-  Review the report before you accept changes.
+- Corrections use the publisher's metadata from doi.org, which is occasionally wrong too
+  (for example, author order). The rules above keep changes to clear content errors, but
+  review the report before you accept them.
 - `scholar find --out` overwrites its output file. `scholar ask` only appends to its file.

@@ -124,5 +124,9 @@ uv run scholar ask "Find 8 papers on ..."       # chat with the local agent
 | `ambiguous` | Several papers match; pick the right one. |
 | `not_found` | No reliable record. Check it by hand; this doesn't prove it's fake. |
 | `doi_mismatch` | Your DOI belongs to a different paper. |
+| `skipped` | Software or a website: not in the DOI registry, so not checked. |
+
+Warnings in the report are differences the tool noticed but did **not** change, such as a year
+that is one off or an unfilled `Accessed: YYYY-MM-DD`. You decide.
 
 All options, settings and internals are in the [full usage guide](docs/USAGE.md).

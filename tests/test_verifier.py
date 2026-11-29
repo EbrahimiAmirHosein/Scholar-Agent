@@ -64,7 +64,8 @@ def test_corrects_wrong_entry_and_flags_fake(tmp_path):
     good = results["lecun2015deep"]
     assert good.status == Status.CORRECTED
     changed = {c.field for c in good.changes}
-    assert {"title", "author", "journal", "year", "doi"} <= changed
+    assert {"title", "author", "journal", "doi"} <= changed
+    assert "year" not in changed and any("says 2015" in w for w in good.warnings)  # 1 year off: warn only
 
     corrected = (tmp_path / "refs.corrected.bib").read_text()
     assert "@article{lecun2015deep," in corrected   # key preserved

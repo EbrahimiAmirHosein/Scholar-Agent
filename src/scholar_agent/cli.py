@@ -16,12 +16,12 @@ def verify(bib: Path, out_dir: Path | None = None):
     from scholar_agent.verification.verifier import verify_bib_file
 
     results = verify_bib_file(bib, out_dir)
-    t = Table("Key", "Status", "Retracted", "Changes / note")
+    t = Table("Key", "Status", "Retracted", "Changed", "Warnings / note")
     for r in results:
         t.add_row(r.key, r.status.value, "YES" if r.retracted else "",
-                  ", ".join(c.field for c in r.changes) or r.note)
+                  ", ".join(c.field for c in r.changes), " ".join(r.warnings + [r.note]).strip())
     console.print(t)
-    console.print(f"Wrote {bib.stem}.corrected.bib and {bib.stem}.report.md")
+    console.print(f"Wrote {bib.stem}.corrected.bib and {bib.stem}.report.md (old -> new for every change)")
 
 
 @app.command()

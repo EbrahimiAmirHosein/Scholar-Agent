@@ -7,16 +7,22 @@ from rapidfuzz import fuzz
 
 from scholar_agent.models import Paper
 
+LATEX_ACCENT = re.compile(r"\\[`'^\"~=.]|\\[uvHckbdrt](?=[\s{])")       # \'a, \"o, \v{S}: drop the accent
+LATEX_LETTER = re.compile(r"\\(aa|AA|ae|AE|oe|OE|ss|i|j|o|O|l|L)(?![a-zA-Z])\s*")  # \i, \o, \aa: keep the letter
 LATEX_CMD = re.compile(r"\\[a-zA-Z]+\s*|[{}\\$]")
+# Letters NFKD does not split into base letter + accent
+FOLD = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ı": "i", "å": "a"})
 
 
 def normalize_title(t: str | None) -> str:
+    """Lowercase, no LaTeX, no accents, no punctuation. Non-Latin scripts are kept:
+    deleting them made a Cyrillic title about FastAPI equal to plain 'fastapi'."""
     if not t:
         return ""
-    t = LATEX_CMD.sub("", t)
-    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
-    t = re.sub(r"[^a-z0-9 ]+", " ", t.lower())
-    return re.sub(r"\s+", " ", t).strip()
+    t = LATEX_CMD.sub("", LATEX_LETTER.sub(lambda m: {"aa": "a", "AA": "A"}.get(m[1], m[1]), LATEX_ACCENT.sub("", t)))
+    t = unicodedata.normalize("NFKD", t.casefold().translate(FOLD))
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    return re.sub(r"[\W_]+", " ", t).strip()
 
 
 def family_names(authors: list[str] | str | None) -> set[str]:

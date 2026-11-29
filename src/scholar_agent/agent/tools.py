@@ -127,8 +127,9 @@ def verify_bibtex_file(path: str) -> str:
     summary: dict[str, int] = {}
     for r in results:
         summary[r.status.value] = summary.get(r.status.value, 0) + 1
-    flagged = [{"key": r.key, "status": r.status.value, "note": r.note}
-               for r in results if r.status.value not in ("verified", "corrected") or r.retracted]
+    flagged = [{"key": r.key, "status": r.status.value, "note": r.note, "warnings": r.warnings}
+               for r in results if r.status.value not in ("verified", "corrected", "skipped")
+               or r.retracted or r.warnings]
     return json.dumps({"summary": summary, "flagged": flagged,
                        "outputs": [str(p.with_suffix(".corrected.bib")), str(p.with_suffix(".report.md"))]})
 

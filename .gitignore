@@ -3,3 +3,7 @@
 __pycache__/
 *.corrected.bib
 *.report.*
+.pytest_cache/
+
+# Private test data from real users: never publish their bibliographies
+user test/

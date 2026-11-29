@@ -10,8 +10,10 @@ from scholar_agent.verification.verifier import parse_bib_string
 
 
 def make_key(p: Paper) -> str:
-    fam = normalize_title(p.authors[0].split(",")[0]).replace(" ", "") if p.authors else "anon"
-    word = next((w for w in normalize_title(p.title).split() if len(w) > 3), "paper")
+    fam = re.sub(r"[^a-z0-9]", "", normalize_title(p.authors[0].split(",")[0])) if p.authors else ""
+    # BibTeX keys must stay ASCII, even for non-Latin names and titles
+    word = next((w for w in normalize_title(p.title).split() if len(w) > 3 and w.isascii()), "paper")
+    fam = fam or "anon"
     return f"{fam}{p.year or ''}{word}"
 
 
