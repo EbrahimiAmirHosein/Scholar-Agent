@@ -1,5 +1,6 @@
 """Deterministic matching: is this candidate record the same paper as the .bib entry?"""
 
+import html
 import re
 import unicodedata
 
@@ -19,6 +20,7 @@ def normalize_title(t: str | None) -> str:
     deleting them made a Cyrillic title about FastAPI equal to plain 'fastapi'."""
     if not t:
         return ""
+    t = re.sub(r"<[^>]+>", " ", html.unescape(t))  # Crossref titles carry HTML: <i>TP53</i>, &amp;
     t = LATEX_CMD.sub("", LATEX_LETTER.sub(lambda m: {"aa": "a", "AA": "A"}.get(m[1], m[1]), LATEX_ACCENT.sub("", t)))
     t = unicodedata.normalize("NFKD", t.casefold().translate(FOLD))
     t = "".join(ch for ch in t if not unicodedata.combining(ch))
@@ -40,6 +42,16 @@ def family_names(authors: list[str] | str | None) -> set[str]:
     return out
 
 
+def same_person(a: str, b: str) -> bool:
+    """Family names that are the same up to a typo or transliteration (Dosovitskij / Dosovitskiy)."""
+    return a == b or fuzz.ratio(a, b) >= 85 or a in b.split() or b in a.split()
+
+
+def missing_from(names: set[str], others: set[str]) -> set[str]:
+    """The names in `names` that have no same_person() in `others`."""
+    return {n for n in names if not any(same_person(n, o) for o in others)}
+
+
 def title_score(a: str | None, b: str | None) -> float:
     return float(fuzz.token_sort_ratio(normalize_title(a), normalize_title(b)))
 
@@ -51,9 +63,11 @@ def match_score(entry_title: str, entry_authors: str | None, entry_year: str | N
     if fams and cand.authors:
         overlap = len(fams & family_names(cand.authors)) / len(fams)
         # LLM-made titles often add or drop words ("Deep Learning Methods" vs "Deep learning").
-        # If one title contains the other AND most authors agree, treat the title as a near match.
-        subset = fuzz.token_set_ratio(normalize_title(entry_title), normalize_title(cand.title))
-        if subset >= 95 and overlap >= 0.5:
+        # If one title contains the other AND most authors agree, treat the title as a near match,
+        # but only if the shorter title is most of the longer one: "Learning" is inside every title.
+        a, b = normalize_title(entry_title).split(), normalize_title(cand.title).split()
+        subset = fuzz.token_set_ratio(" ".join(a), " ".join(b))
+        if subset >= 95 and overlap >= 0.5 and min(len(a), len(b)) >= 0.6 * max(len(a), len(b), 1):
             score = max(score, 90.0)
         score += 5 * overlap - 3 * (overlap == 0)
     if entry_year and cand.year:

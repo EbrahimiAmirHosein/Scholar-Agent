@@ -23,7 +23,6 @@ OFFICIAL_BIBTEX = """@article{LeCun_2015, title={Deep learning}, volume={521}, n
 BAD_BIB = """@article{lecun2015deep,
   title = {Deep Learning Methods},
   author = {LeCun, Yann and Bengio, Yoshua},
-  journal = {IEEE Transactions on Neural Networks},
   year = {2016},
   note = {my own note}
 }
@@ -52,6 +51,7 @@ def test_corrects_wrong_entry_and_flags_fake(tmp_path):
         return httpx.Response(200, json={"message": {"items": items}})
 
     respx.get("https://api.crossref.org/works").mock(side_effect=crossref_search)
+    respx.get("https://api.openalex.org/works").mock(return_value=httpx.Response(200, json={"results": []}))
     respx.get("https://doi.org/10.1038/nature14539").mock(return_value=httpx.Response(200, text=OFFICIAL_BIBTEX))
     respx.get(url__startswith="https://api.openalex.org/works/doi:").mock(
         return_value=httpx.Response(200, json={"id": "https://openalex.org/W1", "display_name": "Deep learning",
@@ -64,12 +64,13 @@ def test_corrects_wrong_entry_and_flags_fake(tmp_path):
     good = results["lecun2015deep"]
     assert good.status == Status.CORRECTED
     changed = {c.field for c in good.changes}
-    assert {"title", "author", "journal", "doi"} <= changed
-    assert "year" not in changed and any("says 2015" in w for w in good.warnings)  # 1 year off: warn only
+    assert changed == {"title", "journal", "doi", "volume", "number", "pages"}  # filled, author untouched
+    assert any("says 2015" in w for w in good.warnings)  # 1 year off: warn only
+    assert any("hinton" in w for w in good.warnings)     # authors are reported, never rewritten
 
     corrected = (tmp_path / "refs.corrected.bib").read_text()
     assert "@article{lecun2015deep," in corrected   # key preserved
-    assert "Nature" in corrected and "Hinton" in corrected
+    assert "Nature" in corrected
     assert "my own note" in corrected                # non-core field kept
     assert bib.read_text() == BAD_BIB                # original untouched
 
@@ -112,3 +113,16 @@ def test_pasted_bibtex_is_verified_without_files(tmp_path):
         return_value=httpx.Response(200, json={"display_name": "Deep learning", "is_retracted": False}))
     [r], corrected = verify_bib_text("@article{mykey, title={Deep learning}, doi={10.1038/nature14539}, year={2014}}")
     assert r.status == Status.CORRECTED and "@article{mykey," in corrected and "Hinton" in corrected
+
+
+@respx.mock
+def test_wrong_journal_makes_it_ambiguous_not_rewritten():
+    """Same authors, close title, but the entry's journal contradicts the record (the LIME case)."""
+    from scholar_agent.verification.verifier import verify_bib_text
+    respx.get("https://api.crossref.org/works").mock(
+        return_value=httpx.Response(200, json={"message": {"items": [CROSSREF_ITEM]}}))
+    respx.get("https://api.openalex.org/works").mock(return_value=httpx.Response(200, json={"results": []}))
+    entry = ("@article{k, title={Deep learning}, author={LeCun, Yann and Bengio, Yoshua and Hinton, Geoffrey},"
+             " journal={IEEE Transactions on Neural Networks}, year={2015}}")
+    [r], corrected = verify_bib_text(entry)
+    assert r.status == Status.AMBIGUOUS and "Nature" in r.note and corrected == entry

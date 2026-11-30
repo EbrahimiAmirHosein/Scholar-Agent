@@ -19,8 +19,9 @@ class Paper(BaseModel):
     is_retracted: bool = False
     openalex_id: str | None = None
     s2_id: str | None = None
+    kind: str | None = None  # record type as the provider says: journal-article, book, posted-content, ...
     source: str  # which provider produced this record
-    score: float = 0.0  # ranking score, filled by discovery
+    score: float = 0.0  # ranking or match score, filled by discovery and verification
 
     def short(self) -> str:
         first = self.authors[0].split(",")[0] if self.authors else "Unknown"
@@ -29,10 +30,12 @@ class Paper(BaseModel):
 
 class Status(str, Enum):
     VERIFIED = "verified"          # record found, entry already correct
-    CORRECTED = "corrected"        # record found, fields were fixed
+    DOI_ADDED = "doi_added"        # record found, entry correct, only its missing DOI was added
+    CORRECTED = "corrected"        # record found, other fields were fixed
     AMBIGUOUS = "ambiguous"        # several plausible matches, human must choose
     NOT_FOUND = "not_found"        # nothing reliable found (NOT proof it is fake)
     DOI_MISMATCH = "doi_mismatch"  # DOI resolves to a different paper
+    ERROR = "error"                # a lookup failed (network, rate limit): NOT checked, run again
     SKIPPED = "skipped"            # software, website or dataset: not in the DOI registry, not checked
 
 

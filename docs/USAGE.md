@@ -163,15 +163,22 @@ No LLM is used. Every decision is a rule you can read in
 
 ```bash
 uv run scholar verify references.bib
-uv run scholar verify references.bib --out-dir checked/
+uv run scholar verify references.bib --out-dir checked/   # keep your repository clean
+uv run scholar verify references.bib --tex paper/          # also cross-check \cite keys
+uv run scholar cite-check references.bib paper/            # only the \cite check: offline, instant
 ```
+
+`--tex` takes one `.tex` file or a folder; every `.tex` file under the folder is read, so
+supplements and `\input` files are included. The report then lists cited keys that are
+**missing** from the `.bib` (LaTeX would print `?`), with a hint when only the case differs,
+and entries that are **never cited**. `\nocite{*}` counts as citing everything.
 
 It prints a table and writes three files next to your file, or into `--out-dir`:
 
 | File | Contents |
 | --- | --- |
 | `references.corrected.bib` | Your file with only the wrong values edited. Everything else, including comments, `@string`s and layout, is byte-for-byte the same. |
-| `references.report.md` | A summary table, every change as old → new, and every warning |
+| `references.report.md` | A summary table, every correction as old → new, the DOIs added, the entries that need your decision with their candidates, every warning, and the `\cite` cross-check |
 | `references.report.json` | Full details: matched record, candidates and every field change (old and new value) |
 
 **Your original file is never modified.** Compare the corrected copy with the original
@@ -184,7 +191,7 @@ Only **content errors** are fixed:
 | --- | --- | --- |
 | `doi` | missing | an existing DOI that points at this paper |
 | `title` | the words differ | case, braces, punctuation |
-| `author` | different or missing people | initials vs full names, accents, LaTeX vs Unicode, order |
+| `author` | missing entirely | **never rewritten.** Missing or extra people, or a list that looks truncated (1 of 12 authors), give a **warning**. Your accents, LaTeX, `Jr` and order are kept. |
 | `year` | missing, or 2+ years off (DOI path only) | 1 year off: **warning** (usually the online-first year) |
 | `volume`, `number` | missing or different | |
 | `pages` | missing, or same first page with a different last page | `--` vs `–`; early-access pages like `1–1`; a different first page gives a **warning** |
@@ -201,10 +208,12 @@ order of entries, and fields it doesn't check (`note`, `url`, `keywords`, …) a
 | Status | Meaning | What to do |
 | --- | --- | --- |
 | `verified` | The paper was found and your entry is already correct. | Nothing. |
-| `corrected` | The paper was found and some fields were fixed. | Review the changes in the report. |
-| `ambiguous` | Several papers match about equally well, or the best match is weak. | Pick the right one from the candidates in `report.json`. |
-| `not_found` | No reliable record was found. | Check it by hand. This is **not** proof that the reference is fake: theses, very new papers, books and unindexed venues often show up here. |
+| `doi_added` | The paper was found, your entry is correct, and only its missing DOI was added. | Nothing. |
+| `corrected` | The paper was found and other fields were fixed. | Review the changes in the report. |
+| `ambiguous` | Several records fit equally well, or the best one is probably another version (reprint, other venue, a review of the work). | Pick from the candidates listed in `report.md`. |
+| `not_found` | No reliable record in Crossref, OpenAlex or arXiv. | Check it by hand. This is **not** proof that the reference is fake: books, theses, very new and unindexed work often end up here. |
 | `doi_mismatch` | The DOI in your entry belongs to a different paper. | Fix or remove the DOI. |
+| `error` | A lookup failed (network error or rate limit), so the entry was **not** checked. | Run again later. |
 | `skipped` | Software, a website or a dataset (`@software`, `@online`, `@manual`, or `@misc` with a URL). These aren't in the DOI registry, so searching would only find wrong papers. | Check the link and version yourself. |
 
 Any matched paper that is **retracted** according to OpenAlex is flagged in its own column.
@@ -213,20 +222,43 @@ Any matched paper that is **retracted** according to OpenAlex is flagged in its 
 
 1. **If the entry has a DOI**, the tool looks up the DOI on Crossref. If the title matches
    (score ≥ `TITLE_MATCH_WEAK`), the entry is verified or corrected. If the title doesn't
-   match, the status is `doi_mismatch`. If the DOI isn't registered, step 2 runs instead.
-2. **Otherwise it searches Crossref twice**: a free-text search (title, first author and
+   match, the status is `doi_mismatch`. If the DOI isn't registered, the next steps run.
+2. **If the entry names an arXiv ID** (in `eprint`, `journal`, `url`, `note`, …), the record is
+   read straight from arXiv. The arXiv DOI is added only when the entry cites the preprint,
+   and a known published version is reported as a warning.
+3. **Otherwise it searches Crossref twice**: a free-text search (title, first author and
    year), and a search that looks for the title words and the author names separately. The
    second one finds the paper even when the title is garbled, for example
-   "Deep Learning *Methods*" for "Deep learning".
-3. **Each candidate gets a score from 0 to 100.** The title similarity counts most. Matching
+   "Deep Learning *Methods*" for "Deep learning". Crossref's subtitles are joined to the title.
+4. **If Crossref has nothing usable, OpenAlex is searched by title.** That covers ICML/PMLR,
+   NeurIPS, JMLR and arXiv papers. When OpenAlex only knows the preprint of a conference paper,
+   the entry is `verified` and no preprint DOI is put on it.
+5. **Each candidate gets a score from 0 to 100.** The title similarity counts most. Matching
    authors add up to +5 and no shared author costs −3. The same year adds +2 and a year off
-   by two or more costs −5.
-4. **A good score is not enough.** A candidate is rejected (the entry becomes `ambiguous`,
-   with the reason) when it shares **no author** with your entry, or when its year is **2+ years**
-   off, which usually means a reprint or another version. If another candidate passes these
-   checks, that one is used instead.
-5. **For an accepted match**, the official BibTeX is downloaded from doi.org, the content errors
-   above are fixed, and OpenAlex is asked whether the paper is retracted.
+   by two or more costs −5. One title only counts as "containing" the other when it is most of
+   it, so a record titled "Learning" can't match a nine-word title.
+6. **A good score is not enough.** A candidate is rejected when it:
+   - shares **no author** with your entry (then the entry is `not_found`, with the closest record named);
+   - is a **review, erratum or comment** about the work, or an article for a `@book` entry;
+   - has a **different title and other authors** (a related but different work);
+   - is **2+ years** off (a reprint or another version), or a later record with no venue (junk);
+   - is in a **clearly different venue** (abbreviations like *Nat. Med.* or *TPAMI* are fine;
+     preprint servers and repositories don't count as venues).
+7. **Among the candidates that pass**, the tool prefers the exact title, the same year, the
+   published version over a preprint, and the same first page and volume. Only if two are still
+   equal is the entry `ambiguous`.
+8. **For an accepted match**, the official BibTeX is downloaded from doi.org, the content errors
+   above are fixed, and OpenAlex is asked whether the paper is retracted. A DOI is only added
+   when doi.org returns its BibTeX, which proves it resolves.
+
+It also checks, without any lookup, for:
+- unfilled placeholders (`YYYY-MM-DD`, `TODO`);
+- leftover citation-manager text in titles (`: D. Li et al.`, `[PDF]`);
+- **citation keys that don't fit their entry**, for example `wang2023self` holding a paper by
+  Chen from 2022. That usually means the wrong paper was pasted under a key.
+
+Entries are checked two at a time, below Crossref's limit for concurrent requests. A
+104-entry file takes about a minute the first time and seconds after that (cached).
 
 ### `scholar find`: find papers for a topic or an abstract
 
@@ -313,7 +345,8 @@ option, for example `claude mcp add -e SCHOLAR_CONTACT_EMAIL=you@uni.edu ...`.
 | `get_bibtex` | `doi` | Official BibTeX from doi.org, with a readable citation key |
 | `verify_reference` | `title`, plus optional `authors`, `year`, `doi` | Status, retraction flag, matched record and suggested corrections for one reference. The assistant uses this for plain-text citations (APA, IEEE, a numbered list). |
 | `verify_bibtex` | `bibtex`: pasted text with one or many entries | Status of each entry, candidate papers for unclear ones, and the corrected BibTeX with your keys kept. Writes no files. |
-| `verify_bib_file` | `path` to a `.bib` file | Status of each entry. Also writes `.corrected.bib`, `.report.md` and `.report.json` next to the file. |
+| `verify_bib_file` | `path` to a `.bib` file, optional `out_dir`, optional `tex` (file or folder) | A compact summary (a few KB): counts, corrections as old → new, entries that need a decision with candidates, warnings, and the `\cite` cross-check. Writes `.corrected.bib`, `.report.md` and `.report.json` into `out_dir` (default: next to the `.bib`). |
+| `check_citations` | `bib_path`, `tex` (file or folder) | Offline and instant: cited keys missing from the `.bib`, and entries never cited. |
 
 The server tells the assistant which tool fits which kind of input, so you don't need to set
 anything up.

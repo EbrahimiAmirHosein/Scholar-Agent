@@ -79,8 +79,14 @@ claude          # or: codex
 Check bibl.bib and tell me which entries are wrong.
 ```
 
-You get a report in the chat and two new files next to yours: `bibl.corrected.bib` (fixed
-entries, same citation keys) and `bibl.report.md`. Your `bibl.bib` is never changed.
+```text
+Check bibl.bib against my paper in this folder, and save the results in /tmp/check.
+```
+
+You get a summary in the chat and two new files: `bibl.corrected.bib` (fixed entries, same
+citation keys) and `bibl.report.md`. They go next to your file, or into the folder you name.
+Your `bibl.bib` is never changed. Mentioning your paper also lists every `\cite` key missing
+from the `.bib` and every entry you never cite.
 
 **Or paste references** in any form, BibTeX or plain text:
 
@@ -108,6 +114,8 @@ git clone https://github.com/EbrahimiAmirHosein/Scholar-Agent && cd Scholar-Agen
 uv sync --extra agent
 
 uv run scholar verify ~/my-paper/bibl.bib       # writes bibl.corrected.bib + a report next to it
+uv run scholar verify bibl.bib --tex ~/my-paper --out-dir /tmp/check   # + cross-check \cite keys
+uv run scholar cite-check bibl.bib ~/my-paper    # offline, instant: missing and unused keys only
 uv run scholar find "your topic or abstract"    # writes new_references.bib
 uv run scholar ask "Find 8 papers on ..."       # chat with the local agent
 ```
@@ -120,13 +128,17 @@ uv run scholar ask "Find 8 papers on ..."       # chat with the local agent
 | Status | Meaning |
 | --- | --- |
 | `verified` | Real paper, and your entry is correct. |
+| `doi_added` | Real paper, your entry is correct, and its missing DOI was added. |
 | `corrected` | Real paper, and some fields were fixed. |
 | `ambiguous` | Several papers match; pick the right one. |
 | `not_found` | No reliable record. Check it by hand; this doesn't prove it's fake. |
 | `doi_mismatch` | Your DOI belongs to a different paper. |
 | `skipped` | Software or a website: not in the DOI registry, so not checked. |
+| `error` | A lookup failed (network or rate limit): not checked. Run again. |
 
-Warnings in the report are differences the tool noticed but did **not** change, such as a year
-that is one off or an unfilled `Accessed: YYYY-MM-DD`. You decide.
+Warnings in the report are differences the tool noticed but did **not** change: a year that
+is one off, an author missing from your list, a citation key that names another author than
+the entry, an unfilled `Accessed: YYYY-MM-DD`. You decide. When unsure, the tool never edits:
+it marks the entry `ambiguous` and lists the candidates.
 
 All options, settings and internals are in the [full usage guide](docs/USAGE.md).

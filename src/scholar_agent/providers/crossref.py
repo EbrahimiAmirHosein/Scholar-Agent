@@ -18,7 +18,8 @@ def _to_paper(item: dict) -> Paper:
     date_parts = (item.get("issued") or {}).get("date-parts") or [[None]]
     year = date_parts[0][0] if date_parts and date_parts[0] else None
     return Paper(
-        title=(item.get("title") or [""])[0],
+        # the subtitle is a separate field: '"Why Should I Trust You?"' + 'Explaining the Predictions ...'
+        title=": ".join(filter(None, [(item.get("title") or [""])[0], (item.get("subtitle") or [""])[0]])),
         authors=authors,
         year=year,
         venue=(item.get("container-title") or [None])[0],
@@ -27,6 +28,7 @@ def _to_paper(item: dict) -> Paper:
         issue=item.get("issue"),
         pages=item.get("page"),
         citation_count=item.get("is-referenced-by-count"),
+        kind=item.get("type"),
         source="crossref",
     )
 

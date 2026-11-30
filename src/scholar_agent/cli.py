@@ -11,17 +11,33 @@ console = Console()
 
 
 @app.command()
-def verify(bib: Path, out_dir: Path | None = None):
-    """Audit a .bib file and write a corrected copy + report (no LLM needed)."""
+def verify(bib: Path, out_dir: Path | None = None, tex: Path | None = None):
+    """Audit a .bib file and write a corrected copy + report (no LLM needed).
+    --tex: a .tex file or folder, to also list missing and unused citation keys."""
     from scholar_agent.verification.verifier import verify_bib_file
 
-    results = verify_bib_file(bib, out_dir)
+    results = verify_bib_file(bib, out_dir, tex)
     t = Table("Key", "Status", "Retracted", "Changed", "Warnings / note")
     for r in results:
         t.add_row(r.key, r.status.value, "YES" if r.retracted else "",
                   ", ".join(c.field for c in r.changes), " ".join(r.warnings + [r.note]).strip())
     console.print(t)
     console.print(f"Wrote {bib.stem}.corrected.bib and {bib.stem}.report.md (old -> new for every change)")
+
+
+@app.command("cite-check")
+def cite_check(bib: Path, tex: Path):
+    """Offline: \\cite keys missing from the .bib, and .bib entries never cited."""
+    from scholar_agent.verification.citations import check_citations
+    from scholar_agent.verification.verifier import load_bib
+
+    r = check_citations([e["ID"] for e in load_bib(bib).entries], tex)
+    console.print(f"{r['cited']} keys cited in {len(r['tex_files'])} .tex file(s)")
+    for k, where in r["missing"].items():
+        hint = f" (did you mean {r['missing_case_only'][k]}?)" if k in r["missing_case_only"] else ""
+        console.print(f"[red]missing[/red] {k}  cited at {', '.join(where[:3])}{hint}")
+    for k in r["unused"]:
+        console.print(f"[yellow]never cited[/yellow] {k}")
 
 
 @app.command()

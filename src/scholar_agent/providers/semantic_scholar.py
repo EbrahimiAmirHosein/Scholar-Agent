@@ -18,7 +18,7 @@ def _to_paper(p: dict) -> Paper:
     for a in p.get("authors") or []:
         name = a.get("name") or ""
         parts = name.rsplit(" ", 1)
-        authors.append(f"{parts[-1]}, {parts[0]}" if len(parts) == 2 else name)
+        authors.append(f"{parts[-1]}, {parts[0]}" if len(parts) == 2 and "," not in name else name)
     ext = p.get("externalIds") or {}
     return Paper(
         title=p.get("title") or "",

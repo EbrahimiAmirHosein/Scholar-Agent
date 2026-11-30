@@ -13,7 +13,7 @@ from scholar_agent.discovery.citation_graph import snowball
 from scholar_agent.discovery.search import filter_relevant, multi_search
 from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
-from scholar_agent.verification.verifier import parse_bib_entries, parse_bib_string, verify_bib_file, verify_entry
+from scholar_agent.verification.verifier import parse_bib_entries, parse_bib_string, summarize, verify_bib_file, verify_entry
 
 # A local model has a small context window. Every tool result stays in the conversation,
 # so keep each one short: few papers, short abstracts, no indentation in the JSON.
@@ -123,14 +123,7 @@ def verify_bibtex_file(path: str) -> str:
     p = Path(path).expanduser()
     if not p.exists() or p.suffix != ".bib":
         return f"Not a .bib file: {path}"
-    results = verify_bib_file(p)
-    summary: dict[str, int] = {}
-    for r in results:
-        summary[r.status.value] = summary.get(r.status.value, 0) + 1
-    flagged = [{"key": r.key, "status": r.status.value, "note": r.note, "warnings": r.warnings}
-               for r in results if r.status.value not in ("verified", "corrected", "skipped")
-               or r.retracted or r.warnings]
-    return json.dumps({"summary": summary, "flagged": flagged,
+    return json.dumps({**summarize(verify_bib_file(p)),
                        "outputs": [str(p.with_suffix(".corrected.bib")), str(p.with_suffix(".report.md"))]})
 
 

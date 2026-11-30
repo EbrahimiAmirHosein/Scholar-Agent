@@ -7,7 +7,7 @@ from scholar_agent.models import Paper
 BASE = "https://api.openalex.org"
 SELECT = ",".join([
     "id", "doi", "display_name", "publication_year", "authorships", "primary_location",
-    "biblio", "cited_by_count", "is_retracted", "abstract_inverted_index", "referenced_works",
+    "biblio", "cited_by_count", "is_retracted", "abstract_inverted_index", "referenced_works", "type",
 ])
 
 
@@ -36,7 +36,7 @@ def _to_paper(w: dict) -> Paper:
         name = (a.get("author") or {}).get("display_name") or ""
         if name:
             parts = name.rsplit(" ", 1)
-            authors.append(f"{parts[-1]}, {parts[0]}" if len(parts) == 2 else name)
+            authors.append(f"{parts[-1]}, {parts[0]}" if len(parts) == 2 and "," not in name else name)
     biblio = w.get("biblio") or {}
     first, last = biblio.get("first_page"), biblio.get("last_page")
     pages = f"{first}--{last}" if first and last else first
@@ -55,6 +55,7 @@ def _to_paper(w: dict) -> Paper:
         citation_count=w.get("cited_by_count"),
         is_retracted=bool(w.get("is_retracted")),
         openalex_id=(w.get("id") or "").rsplit("/", 1)[-1] or None,
+        kind=w.get("type"),
         source="openalex",
     )
 
@@ -64,6 +65,14 @@ def search(query: str, per_page: int = 25, from_year: int | None = None) -> list
     if from_year:
         extra["filter"] = f"from_publication_date:{from_year}-01-01"
     data = get_client().get_json(f"{BASE}/works", params=_params(extra))
+    return [_to_paper(w) for w in (data or {}).get("results", [])]
+
+
+def search_title(words: str, per_page: int = 10) -> list[Paper]:
+    """Title search. `words` must be plain words (no commas or colons: they break filter syntax).
+    Covers arXiv, ICML/PMLR, NeurIPS and JMLR papers that Crossref barely has."""
+    data = get_client().get_json(f"{BASE}/works", params=_params(
+        {"filter": f"title.search:{words}", "per_page": per_page, "select": SELECT}))
     return [_to_paper(w) for w in (data or {}).get("results", [])]
 
 

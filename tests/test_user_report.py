@@ -20,6 +20,7 @@ def mock(search_items, bibtex: dict[str, str]):
     for doi, text in bibtex.items():
         respx.get(f"https://doi.org/{doi}").mock(return_value=httpx.Response(200, text=text))
     respx.get(url__startswith="https://api.openalex.org/works/doi:").mock(return_value=httpx.Response(404))
+    respx.get("https://api.openalex.org/works").mock(return_value=httpx.Response(200, json={"results": []}))
 
 
 def test_latex_accents_and_non_latin_titles_normalise_correctly():
@@ -47,7 +48,7 @@ def test_same_title_with_no_shared_author_is_not_accepted():
     mock([item("10.65525/x", "Language Models are Few-Shot Learners", [("Malakar", "Sourav")], 2026)], {})
     [r], corrected = verify_bib_text("@article{brown2020, title={Language models are few-shot learners},"
                                      " author={Brown, Tom and Mann, Benjamin}, year={2020}}")
-    assert r.status == Status.AMBIGUOUS and "no author" in r.note
+    assert r.status == Status.NOT_FOUND and "no author" in r.note
     assert "Malakar" not in corrected
 
 
@@ -112,7 +113,7 @@ def test_only_content_errors_are_changed_and_the_file_layout_is_kept(tmp_path):
     assert corrected == original.replace(
         "@article{rowell2003world,", "@article{rowell2003world,\n  doi = {10.1177/026461960302100303},")
     report = (tmp_path / "refs.report.md").read_text()
-    assert "**doi**: (empty) → `10.1177/026461960302100303`" in report and "2004" in report
+    assert "- **rowell2003world**: 10.1177/026461960302100303" in report and "2004" in report
 
 
 @respx.mock

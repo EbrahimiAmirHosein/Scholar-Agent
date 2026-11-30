@@ -11,9 +11,10 @@ from mcp.server.mcpserver import MCPServer
 from scholar_agent.bibtex_out import paper_to_bibtex
 from scholar_agent.discovery.citation_graph import snowball
 from scholar_agent.discovery.search import filter_relevant, multi_search
-from scholar_agent.models import Paper, VerificationResult
+from scholar_agent.models import Paper
 from scholar_agent.providers import openalex
-from scholar_agent.verification.verifier import verify_bib_file, verify_bib_text, verify_entry
+from scholar_agent.verification.citations import check_citations as _check_citations
+from scholar_agent.verification.verifier import load_bib, summarize, verify_bib_file, verify_bib_text, verify_entry
 
 mcp = MCPServer(
     "scholar-agent",
@@ -23,10 +24,12 @@ mcp = MCPServer(
         "When the user gives references: pasted BibTeX -> verify_bibtex; a .bib file -> verify_bib_file "
         "(writes a corrected copy, never edits the original); plain-text citations (APA, IEEE, a list) -> "
         "split them yourself and call verify_reference for each, then get_bibtex on each found DOI. "
-        "Always keep the user's citation keys. Show the user every change (old -> new) and every warning: "
-        "warnings are differences the tool deliberately did NOT apply. 'skipped' = software/website, not "
-        "checked. Report not_found entries plainly: not_found is not proof a reference is fake. "
-        "No API keys are needed."
+        "If the user has a LaTeX paper, pass its .tex file or folder as `tex` to verify_bib_file (or use "
+        "check_citations alone, offline) to find cited keys missing from the .bib and unused entries. "
+        "Always keep the user's citation keys. Show the user every correction (old -> new), every "
+        "needs_attention entry with its candidates, and every warning: warnings are differences the tool "
+        "deliberately did NOT apply. 'doi_added' = entry was right, only the DOI was added. 'skipped' = "
+        "software/website, not checked. not_found is not proof a reference is fake. No API keys are needed."
     ),
 )
 
@@ -71,12 +74,27 @@ def verify_reference(title: str, authors: str = "", year: str = "", doi: str = "
 
 
 @mcp.tool(name="verify_bib_file")
-def verify_bib_file_tool(path: str) -> str:
-    """Audit a .bib file. Writes <name>.corrected.bib and <name>.report.md beside it."""
+def verify_bib_file_tool(path: str, out_dir: str = "", tex: str = "") -> str:
+    """Audit a .bib file. Writes <name>.corrected.bib and <name>.report.md (+ .json) into `out_dir`
+    (default: beside the .bib; pass a folder outside the user's repository to keep it clean).
+    `tex`: optional .tex file or folder, to cross-check \\cite keys. Returns a compact summary;
+    full details are in the report."""
     p = Path(path).expanduser().resolve()
     if p.suffix != ".bib" or not p.exists():
         return f"Not a .bib file: {path}"
-    return json.dumps([_row(r) for r in verify_bib_file(p)])
+    out = Path(out_dir).expanduser().resolve() if out_dir else p.parent
+    results = verify_bib_file(p, out, tex or None)
+    cites = _check_citations([r.key for r in results], tex) if tex else None
+    return json.dumps({**summarize(results, cites),
+                       "files": {"corrected": str(out / f"{p.stem}.corrected.bib"),
+                                 "report": str(out / f"{p.stem}.report.md")}})
+
+
+@mcp.tool()
+def check_citations(bib_path: str, tex: str) -> str:
+    """Offline and instant: \\cite keys in `tex` (a .tex file or a folder of them) that are missing
+    from the .bib, and .bib entries that are never cited."""
+    return json.dumps(_check_citations([e["ID"] for e in load_bib(Path(bib_path).expanduser()).entries], tex))
 
 
 @mcp.tool()
@@ -84,15 +102,7 @@ def verify_bibtex(bibtex: str) -> str:
     """Audit BibTeX pasted by the user (one or many entries). Returns each entry's status and the
     corrected BibTeX (same keys, wrong fields fixed from the official record). Writes no files."""
     results, corrected = verify_bib_text(bibtex)
-    return json.dumps({"entries": [_row(r) for r in results], "corrected_bibtex": corrected})
-
-
-def _row(r: VerificationResult) -> dict:
-    row = {"key": r.key, "status": r.status.value, "retracted": r.retracted,
-           "changes": [c.model_dump() for c in r.changes], "warnings": r.warnings, "note": r.note}
-    if r.status.value in ("ambiguous", "not_found", "doi_mismatch"):
-        row["candidates"] = [_brief(c) for c in ([r.matched] if r.matched else []) + r.candidates][:3]
-    return row
+    return json.dumps({**summarize(results), "corrected_bibtex": corrected})
 
 
 def main():

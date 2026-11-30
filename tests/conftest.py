@@ -10,6 +10,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("SCHOLAR_CACHE_PATH", str(tmp_path / "cache.sqlite"))
     monkeypatch.setenv("SCHOLAR_MAX_RETRIES", "0")
     monkeypatch.setenv("SCHOLAR_CONTACT_EMAIL", "test@example.com")
+    monkeypatch.setenv("SCHOLAR_OPENALEX_API_KEY", "")  # never send the developer's real keys from .env
+    monkeypatch.setenv("SCHOLAR_S2_API_KEY", "")
     get_settings.cache_clear()
     http._client = None
     yield
